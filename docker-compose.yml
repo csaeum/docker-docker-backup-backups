@@ -1,0 +1,59 @@
+# docker-compose.yaml - Docker-Backups - START
+services:
+  docker-backup:
+    image: ghcr.io/shyim/docker-backup:${IMAGE_TAG}
+    container_name: ${COMPOSE_PROJECT_NAME}
+    command:
+      - daemon
+      - --dashboard=:8080
+      - --storage=local.type=local
+      - --storage=local.path=/backups
+      - --default-storage=local
+    labels:
+      - traefik.enable=true
+
+      # HTTP Router
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-http.rule=${HOSTRULE}
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-http.entrypoints=web-http
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}-http.middlewares=redirect-to-https@file
+
+      # HTTPS Router
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}.rule=${HOSTRULE}
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}.entrypoints=websecure-https
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls.certresolver=letsEncrypt
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}.tls.options=modern@file
+      - traefik.http.routers.${COMPOSE_PROJECT_NAME}.middlewares=geo-block@file,security-headers@file,compression@file,rate-limit@file,auth-signin
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}.loadbalancer.passHostHeader=true
+      - traefik.http.services.${COMPOSE_PROJECT_NAME}.loadbalancer.server.port=8080
+
+      # AUTH DEFINITION (zieht sich den Wert aus der .env)
+      - traefik.http.middlewares.auth-signin.basicauth.users=${BASIC_AUTH_USERS}
+    networks:
+      - traefik_proxy_network
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - backup-data:/backups
+      # Lesezugriff auf alle Docker-Volumes (fuer Volume-/Datei-Backups)
+      - /var/lib/docker/volumes:/var/lib/docker/volumes/
+      # Liest Backup-Labels der anderen Container
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+networks:
+  traefik_proxy_network:
+    external: true
+    name: ${PROXY_NETWORK}
+
+volumes:
+  # Bind auf das Host-Backup-Verzeichnis (${BACKUP_PATH} muss existieren)
+  backup-data:
+    driver: local
+    driver_opts:
+      device: ${BACKUP_PATH}
+      o: bind
+      type: none
+# docker-compose.yaml - Docker-Backups - ENDE
